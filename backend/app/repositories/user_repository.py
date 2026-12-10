@@ -4,7 +4,7 @@ from sqlalchemy import update
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.models import User
+from app.models import User, UserRole
 
 
 async def get_by_email(session: AsyncSession, email: str) -> User | None:
@@ -43,3 +43,15 @@ async def update_fields(session: AsyncSession, user: User, changes: dict[str, ob
     await session.flush()  # fires the phone CHECK now, inside the transaction
     await session.refresh(user)  # picks up updated_at from the database
     return user
+
+
+async def promote_to_vendor(session: AsyncSession, user_id: int) -> bool:
+    """CUSTOMER -> VENDOR, only if the user is still a customer. False if the role had
+    already changed (e.g. a concurrent application won the race)."""
+    stmt = (
+        update(User)
+        .where(User.id == user_id, User.role == UserRole.CUSTOMER)  # type: ignore[arg-type]
+        .values(role=UserRole.VENDOR)
+        .returning(User.id)  # type: ignore[arg-type]
+    )
+    return (await session.exec(stmt)).scalar_one_or_none() is not None  # type: ignore[call-overload]

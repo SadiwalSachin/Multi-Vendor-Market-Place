@@ -17,6 +17,7 @@ from app.db.session import SessionDep
 from app.models import User, Vendor, VendorStatus
 from app.models.enums import UserRole
 from app.repositories import user_repository, vendor_repository
+from app.services.vendor_service import vendor_profile_not_found
 
 # auto_error=False: we raise our own error format instead of FastAPI's default 403.
 _bearer = HTTPBearer(auto_error=False, description="Access token from /auth/login")
@@ -100,11 +101,7 @@ async def require_approved_vendor(user: VendorDep, session: SessionDep) -> Vendo
     assert user.id is not None
     vendor = await vendor_repository.get_by_user_id(session, user.id)
     if vendor is None:
-        raise AppError(
-            "VENDOR_PROFILE_NOT_FOUND",
-            "No vendor profile for this account",
-            status.HTTP_404_NOT_FOUND,
-        )
+        raise vendor_profile_not_found()
     if vendor.status != VendorStatus.APPROVED:
         raise AppError(
             "VENDOR_NOT_APPROVED",

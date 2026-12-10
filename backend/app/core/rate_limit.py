@@ -38,6 +38,7 @@ REGISTER_LIMIT = "5/hour"
 EMAIL_REQUEST_LIMIT = "3/15 minutes"  # resend verification, forgot password
 RESET_LIMIT = "10/15 minutes"  # reset-password attempts
 VERIFY_EMAIL_LIMIT = "10/15 minutes"  # guessing verification tokens (hopeless, but cheap)
+VENDOR_APPLY_LIMIT = "5/hour"  # vendor applications per IP
 CHANGE_PASSWORD_LIMIT = "5/15 minutes"  # guessing the current password
 
 
