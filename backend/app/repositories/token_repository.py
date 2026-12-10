@@ -1,4 +1,4 @@
-"""Queries on the token tables (verification and refresh). Atomic consumption lives here.
+"""Queries on the token tables (verification, refresh, reset). Atomic consumption is here.
 
 Never commits: the service decides the transaction boundary.
 """
@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, update
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.models import EmailVerificationToken, RefreshToken
+from app.models import EmailVerificationToken, PasswordResetToken, RefreshToken
 
 
 async def delete_unused_verification_tokens(session: AsyncSession, user_id: int) -> None:
@@ -118,3 +118,35 @@ async def revoke_all_refresh_tokens(session: AsyncSession, user_id: int) -> None
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
         .values(revoked_at=func.now())
     )
+
+
+# ---------------------------------------------------------------- password reset tokens
+async def delete_unused_reset_tokens(session: AsyncSession, user_id: int) -> None:
+    """Old reset links stop working when a new one is requested or the password changes."""
+    await session.exec(  # type: ignore[call-overload]
+        delete(PasswordResetToken).where(
+            PasswordResetToken.user_id == user_id, PasswordResetToken.used_at.is_(None)
+        )
+    )
+
+
+async def add_reset_token(
+    session: AsyncSession, user_id: int, token_hash: str, expires_at: datetime
+) -> None:
+    session.add(PasswordResetToken(user_id=user_id, token_hash=token_hash, expires_at=expires_at))
+    await session.flush()
+
+
+async def consume_reset_token(session: AsyncSession, token_hash: str) -> int | None:
+    """Mark a valid reset token used and return its user_id (atomic, single use)."""
+    stmt = (
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.token_hash == token_hash,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.expires_at > func.now(),
+        )
+        .values(used_at=func.now())
+        .returning(PasswordResetToken.user_id)
+    )
+    return (await session.exec(stmt)).scalar_one_or_none()  # type: ignore[call-overload]

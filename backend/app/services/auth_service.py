@@ -216,3 +216,64 @@ async def logout(session: AsyncSession, raw_token: str | None) -> None:
     if raw_token:
         await token_repository.revoke_active_refresh_token(session, hash_token(raw_token))
         await session.commit()
+
+
+# ---------------------------------------------------------------- password reset (M4)
+def _invalid_reset() -> AppError:
+    return AppError("INVALID_TOKEN", "Invalid or expired password reset link")
+
+
+def password_reused() -> AppError:
+    return AppError(
+        "PASSWORD_REUSED",
+        "New password must be different from the current one",
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
+
+
+async def forgot_password(session: AsyncSession, email: str) -> IssuedEmail | None:
+    """Issue a reset link for an existing, active account; otherwise do nothing.
+    The route replies the same either way (no account enumeration)."""
+    user = await user_repository.get_by_email(session, normalize_email(email))
+    if user is None or not user.is_active:
+        return None
+    assert user.id is not None
+    raw = generate_token()
+    await token_repository.delete_unused_reset_tokens(session, user.id)
+    await token_repository.add_reset_token(
+        session,
+        user.id,
+        hash_token(raw),
+        datetime.now(UTC) + timedelta(minutes=settings.PASSWORD_RESET_EXPIRE_MINUTES),
+    )
+    await session.commit()
+    return IssuedEmail(user.email, user.name, raw)
+
+
+async def reset_password(session: AsyncSession, raw_token: str, new_password: str) -> None:
+    """Consume the token, set the new hash and end every session, in ONE transaction.
+
+    If the new password is rejected, the transaction is rolled back, which also
+    restores the token: the user can try again with the same link.
+    """
+    user_id = await token_repository.consume_reset_token(session, hash_token(raw_token))
+    if user_id is None:
+        raise _invalid_reset()
+    try:
+        user = await user_repository.get_by_id(session, user_id)
+        if user is None or not user.is_active:
+            raise _invalid_reset()
+        check_password_policy(new_password, user.email)
+        if verify_password(user.password_hash, new_password):
+            raise password_reused()
+    except AppError:
+        await session.rollback()  # un-consume the token so the link can be retried
+        raise
+
+    await user_repository.set_password_hash(session, user_id, hash_password(new_password))
+    # Whoever was logged in (perhaps the attacker who made the reset necessary) is out.
+    await token_repository.revoke_all_refresh_tokens(session, user_id)
+    if not user.is_email_verified:
+        # Opening the emailed link proves the user controls the address.
+        await user_repository.mark_email_verified(session, user_id)
+    await session.commit()

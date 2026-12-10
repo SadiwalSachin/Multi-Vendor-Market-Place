@@ -13,6 +13,9 @@ from app.core.config import settings
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=settings.DB_ECHO,
+    # Keep bound values (password hashes, token hashes, emails) out of SQL logs and
+    # out of error messages such as IntegrityError, which may end up in logs.
+    hide_parameters=True,
     pool_pre_ping=True,
     pool_size=settings.DB_POOL_SIZE,
     max_overflow=settings.DB_MAX_OVERFLOW,

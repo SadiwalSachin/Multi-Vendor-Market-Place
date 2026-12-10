@@ -24,6 +24,8 @@ LOGIN_LIMIT = "5/minute"  # password guessing
 REFRESH_LIMIT = "30/minute"
 REGISTER_LIMIT = "5/hour"
 EMAIL_REQUEST_LIMIT = "3/15 minutes"  # resend verification, forgot password
+RESET_LIMIT = "10/15 minutes"  # reset-password attempts
+CHANGE_PASSWORD_LIMIT = "5/15 minutes"  # guessing the current password
 
 
 async def _rate_limit_handler(_: Request, exc: Exception) -> JSONResponse:

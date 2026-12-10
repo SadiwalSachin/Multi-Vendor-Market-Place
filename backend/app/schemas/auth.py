@@ -1,12 +1,13 @@
 """Request/response schemas for /auth endpoints.
 
+Passwords use the ``Password`` type, which is never whitespace-stripped.
 ``extra="forbid"`` makes any unexpected field (role, is_active, is_email_verified, ...)
 a 422 instead of being silently ignored, so clients learn they cannot set them.
 """
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.schemas.user import PHONE_PATTERN, UserRead
+from app.schemas.user import PHONE_PATTERN, Password, UserRead
 
 
 class _Strict(BaseModel):
@@ -16,9 +17,7 @@ class _Strict(BaseModel):
 class RegisterCustomerRequest(_Strict):
     name: str = Field(min_length=1, max_length=120)
     email: EmailStr = Field(max_length=255)
-    # Length rules live in the password policy (core/security.py); this cap only stops
-    # absurd payloads before any work is done.
-    password: str = Field(min_length=1, max_length=1024)
+    password: Password  # never stripped (see schemas/user.py)
     phone: str | None = Field(default=None, pattern=PHONE_PATTERN)
     default_shipping_address: str | None = Field(default=None, min_length=1, max_length=1000)
 
@@ -43,7 +42,7 @@ class MessageResponse(BaseModel):
 class LoginRequest(_Strict):
     email: EmailStr = Field(max_length=255)
     # No policy check at login: old accounts may predate the current rules.
-    password: str = Field(min_length=1, max_length=1024)
+    password: Password
 
 
 class AccessTokenResponse(BaseModel):
@@ -56,3 +55,12 @@ class AccessTokenResponse(BaseModel):
 
 class LoginResponse(AccessTokenResponse):
     user: UserRead
+
+
+class ForgotPasswordRequest(_Strict):
+    email: EmailStr = Field(max_length=255)
+
+
+class ResetPasswordRequest(_Strict):
+    token: str = Field(min_length=1, max_length=256)
+    new_password: Password

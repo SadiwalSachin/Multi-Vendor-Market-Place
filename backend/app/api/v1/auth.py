@@ -23,22 +23,30 @@ from app.core.rate_limit import (
     LOGIN_LIMIT,
     REFRESH_LIMIT,
     REGISTER_LIMIT,
+    RESET_LIMIT,
     limiter,
 )
 from app.db.session import SessionDep
 from app.schemas.auth import (
     AccessTokenResponse,
+    ForgotPasswordRequest,
     LoginRequest,
     LoginResponse,
     MessageResponse,
     RegisterCustomerRequest,
     RegisterCustomerResponse,
     ResendVerificationRequest,
+    ResetPasswordRequest,
     VerifyEmailRequest,
 )
 from app.schemas.user import UserRead
 from app.services import auth_service
-from app.services.email_service import EmailSender, get_email_sender, send_verification_email
+from app.services.email_service import (
+    EmailSender,
+    get_email_sender,
+    send_password_reset_email,
+    send_verification_email,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -155,3 +163,35 @@ async def logout(
 @router.get("/me", response_model=UserRead)
 async def me(user: CurrentUserDep) -> UserRead:
     return UserRead.model_validate(user)
+
+
+# ---------------------------------------------------------------- password reset (M4)
+FORGOT_MESSAGE = "If an account exists for this email, a password reset link has been sent."
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+@limiter.limit(EMAIL_REQUEST_LIMIT)
+async def forgot_password(
+    request: Request,
+    body: ForgotPasswordRequest,
+    session: SessionDep,
+    background: BackgroundTasks,
+    sender: EmailSenderDep,
+) -> MessageResponse:
+    mail = await auth_service.forgot_password(session, body.email)
+    if mail is not None:
+        background.add_task(send_password_reset_email, sender, mail.to, mail.name, mail.raw_token)
+    return MessageResponse(message=FORGOT_MESSAGE)
+
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    responses={400: {"description": "Invalid or expired link"}},
+)
+@limiter.limit(RESET_LIMIT)
+async def reset_password(
+    request: Request, body: ResetPasswordRequest, session: SessionDep
+) -> MessageResponse:
+    await auth_service.reset_password(session, body.token, body.new_password)
+    return MessageResponse(message="Password updated. Please log in with your new password.")

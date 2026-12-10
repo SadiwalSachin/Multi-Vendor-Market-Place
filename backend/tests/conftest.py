@@ -77,7 +77,13 @@ async def api(
     """
 
     async def _session() -> AsyncIterator[AsyncSession]:
-        yield db_session
+        # Same contract as app.db.session.get_session: roll back if the request raises
+        # (here that undoes only the request's savepoint, not the test's data).
+        try:
+            yield db_session
+        except Exception:
+            await db_session.rollback()
+            raise
 
     app.dependency_overrides[get_session] = _session
     app.dependency_overrides[get_email_sender] = lambda: email_sender

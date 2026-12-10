@@ -38,3 +38,30 @@ def verification_email(name: str, link: str, expires_hours: int) -> EmailContent
         "If you did not create an account, you can ignore this email.\n"
     )
     return EmailContent("Verify your marketplace account", html, text)
+
+
+def password_reset_email(name: str, link: str, expires_minutes: int) -> EmailContent:
+    safe_name, safe_link = escape(name), escape(link, quote=True)
+    html = f"""\
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;color:#1e1c17">
+  <h2 style="color:#0e6b62">Reset your password</h2>
+  <p>Hi {safe_name}, we received a request to reset the password for your account.</p>
+  <p style="margin:28px 0">
+    <a href="{safe_link}" style="background:#0e6b62;color:#fff;padding:12px 22px;
+       border-radius:8px;text-decoration:none;font-weight:bold">Choose a new password</a>
+  </p>
+  <p style="font-size:13px;color:#6b6457">Or paste this link into your browser:<br>{safe_link}</p>
+  <p style="font-size:13px;color:#6b6457">This link expires in {expires_minutes} minutes and can be
+     used once. Resetting your password signs you out on every device.</p>
+  <p style="font-size:13px;color:#6b6457">If you did not ask for this, ignore this email: your
+     password stays the same.</p>
+</div>"""
+    text = (
+        f"Hi {name},\n\n"
+        "We received a request to reset your password. Choose a new one here:\n"
+        f"{link}\n\n"
+        f"The link expires in {expires_minutes} minutes and can be used once.\n"
+        "Resetting your password signs you out on every device.\n"
+        "If you did not ask for this, ignore this email: your password stays the same.\n"
+    )
+    return EmailContent("Reset your marketplace password", html, text)

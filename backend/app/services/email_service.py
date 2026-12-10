@@ -12,7 +12,7 @@ from urllib.parse import quote
 import resend
 
 from app.core.config import settings
-from app.services.email_templates import EmailContent, verification_email
+from app.services.email_templates import EmailContent, password_reset_email, verification_email
 
 logger = logging.getLogger("app.email")
 
@@ -69,5 +69,18 @@ def send_verification_email(sender: EmailSender, to: str, name: str, raw_token: 
     )
     try:
         sender.send(to, content)
-    except Exception:
-        logger.exception("Sending verification email failed")
+    except Exception as exc:
+        # Only the error type: provider messages can echo the recipient address.
+        logger.error("Sending verification email failed: %s", type(exc).__name__)
+
+
+def send_password_reset_email(sender: EmailSender, to: str, name: str, raw_token: str) -> None:
+    """Background task, same error handling as the verification email."""
+    content = password_reset_email(
+        name, build_link("reset-password", raw_token), settings.PASSWORD_RESET_EXPIRE_MINUTES
+    )
+    try:
+        sender.send(to, content)
+    except Exception as exc:
+        # Only the error type: provider messages can echo the recipient address.
+        logger.error("Sending password reset email failed: %s", type(exc).__name__)

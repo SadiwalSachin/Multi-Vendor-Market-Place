@@ -33,3 +33,13 @@ async def set_password_hash(session: AsyncSession, user_id: int, password_hash: 
     await session.exec(  # type: ignore[call-overload]
         update(User).where(User.id == user_id).values(password_hash=password_hash)
     )
+
+
+async def update_fields(session: AsyncSession, user: User, changes: dict[str, object]) -> User:
+    """Apply already-validated changes. The caller decides which fields are allowed."""
+    for field, value in changes.items():
+        setattr(user, field, value)
+    session.add(user)
+    await session.flush()  # fires the phone CHECK now, inside the transaction
+    await session.refresh(user)  # picks up updated_at from the database
+    return user
