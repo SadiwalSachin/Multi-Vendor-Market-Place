@@ -6,8 +6,8 @@ from sqlalchemy import DateTime, func
 from sqlmodel import Field, SQLModel
 
 
-class TimestampMixin(SQLModel):
-    """created_at / updated_at as TIMESTAMPTZ, filled by the database clock."""
+class CreatedAtMixin(SQLModel):
+    """created_at as TIMESTAMPTZ, filled by the database clock (for append-only rows)."""
 
     created_at: datetime | None = Field(
         default=None,
@@ -15,6 +15,11 @@ class TimestampMixin(SQLModel):
         sa_column_kwargs={"server_default": func.now()},
         nullable=False,
     )
+
+
+class TimestampMixin(CreatedAtMixin):
+    """created_at / updated_at as TIMESTAMPTZ, filled by the database clock."""
+
     updated_at: datetime | None = Field(
         default=None,
         sa_type=DateTime(timezone=True),

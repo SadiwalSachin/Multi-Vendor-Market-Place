@@ -31,6 +31,7 @@ from app.models.order import Order  # noqa: E402
 from app.models.order_item import OrderItem  # noqa: E402
 from app.models.payment import Payment  # noqa: E402
 from app.models.product import Product  # noqa: E402
+from app.models.refresh_token import RefreshToken  # noqa: E402
 from app.models.settlement import Settlement  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.models.vendor import Vendor  # noqa: E402
@@ -47,6 +48,7 @@ __all__ = [
     "PaymentMethod",
     "PaymentStatus",
     "Product",
+    "RefreshToken",
     "Settlement",
     "SettlementStatus",
     "User",

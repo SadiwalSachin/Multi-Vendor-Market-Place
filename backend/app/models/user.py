@@ -8,6 +8,7 @@ from app.models.mixins import TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.order import Order
+    from app.models.refresh_token import RefreshToken
     from app.models.vendor import Vendor
 
 
@@ -35,4 +36,9 @@ class User(TimestampMixin, table=True):
     # 1 : many — a customer places many orders.
     orders: list["Order"] = Relationship(
         back_populates="user", sa_relationship_kwargs={"lazy": "raise_on_sql"}
+    )
+    # 1 : many — one refresh token per logged-in device/session.
+    refresh_tokens: list["RefreshToken"] = Relationship(
+        back_populates="user",
+        sa_relationship_kwargs={"lazy": "raise_on_sql", "passive_deletes": True},
     )
