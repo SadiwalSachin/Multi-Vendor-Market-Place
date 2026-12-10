@@ -24,8 +24,11 @@ from app.core.rate_limit import (
     REFRESH_LIMIT,
     REGISTER_LIMIT,
     RESET_LIMIT,
+    VERIFY_EMAIL_LIMIT,
+    email_quota_allows,
     limiter,
 )
+from app.core.security import normalize_email
 from app.db.session import SessionDep
 from app.schemas.auth import (
     AccessTokenResponse,
@@ -82,7 +85,10 @@ async def register_customer(
 
 
 @router.post("/verify-email", response_model=MessageResponse)
-async def verify_email(body: VerifyEmailRequest, session: SessionDep) -> MessageResponse:
+@limiter.limit(VERIFY_EMAIL_LIMIT)
+async def verify_email(
+    request: Request, body: VerifyEmailRequest, session: SessionDep
+) -> MessageResponse:
     return MessageResponse(message=await auth_service.verify_email(session, body.token))
 
 
@@ -95,6 +101,9 @@ async def resend_verification(
     background: BackgroundTasks,
     sender: EmailSenderDep,
 ) -> MessageResponse:
+    # Over the per-address quota: same reply, nothing issued or sent (see rate_limit.py).
+    if not email_quota_allows("verify", normalize_email(body.email)):
+        return MessageResponse(message=RESEND_MESSAGE)
     mail = await auth_service.resend_verification(session, body.email)
     if mail is not None:
         background.add_task(send_verification_email, sender, mail.to, mail.name, mail.raw_token)
@@ -178,6 +187,8 @@ async def forgot_password(
     background: BackgroundTasks,
     sender: EmailSenderDep,
 ) -> MessageResponse:
+    if not email_quota_allows("reset", normalize_email(body.email)):
+        return MessageResponse(message=FORGOT_MESSAGE)
     mail = await auth_service.forgot_password(session, body.email)
     if mail is not None:
         background.add_task(send_password_reset_email, sender, mail.to, mail.name, mail.raw_token)

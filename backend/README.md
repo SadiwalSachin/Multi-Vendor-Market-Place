@@ -96,7 +96,8 @@ Base URL `/api/v1`. Interactive docs: http://localhost:8000/docs.
 | PATCH | `/users/me/password` | Bearer + verified email | Change password (current one required); ends every session |
 
 **Tokens.** The access token is a JWT (HS256, 15 minutes), sent as
-`Authorization: Bearer <token>`. The refresh token is an opaque random string (7 days)
+`Authorization: Bearer <token>`. Its claims are only `sub` (user id), `type`, `iat`, `exp`
+and a unique `jti`. The refresh token is an opaque random string (7 days)
 in an `HttpOnly`, `SameSite=Strict` cookie limited to `/api/v1/auth`; only its SHA-256
 hash is stored. Every refresh replaces it. Presenting an already-replaced token is
 treated as theft, and every session that came from that login is ended.
@@ -111,21 +112,32 @@ also verifies the email.
 errors add `details` (field and message, never the submitted value). Common codes:
 `VALIDATION_ERROR`, `WEAK_PASSWORD`, `PASSWORD_REUSED`, `EMAIL_ALREADY_REGISTERED` (409),
 `INVALID_CREDENTIALS` (401), `INVALID_TOKEN`, `NOT_AUTHENTICATED` (401),
-`ACCOUNT_INACTIVE` (403), `EMAIL_NOT_VERIFIED` (403), `ORIGIN_NOT_ALLOWED` (403),
+`ACCOUNT_INACTIVE` (403), `EMAIL_NOT_VERIFIED` (403), `FORBIDDEN_ROLE` (403), `ORIGIN_NOT_ALLOWED` (403),
 `INVALID_CURRENT_PASSWORD` (400), `RATE_LIMITED` (429).
 
 **Passwords** must be 8 to 128 characters and must not contain the part of your email
 before the `@`. They are used exactly as typed (no trimming) and stored as Argon2id hashes.
 
-**Rate limits** (per IP, in memory): login 5/min, register 5/hour, resend-verification
-and forgot-password 3 per 15 min, reset-password 10 per 15 min, change-password 5 per
-15 min, refresh 30/min. With several workers, use Redis storage instead. Behind a proxy, run
+**Rate limits** (per IP, in memory): login 5/min, register 5/hour, verify-email 10 per
+15 min, resend-verification and forgot-password 3 per 15 min, reset-password 10 per 15 min,
+change-password 5 per 15 min, refresh 30/min. Resend-verification and forgot-password
+also allow at most 3 emails per **address** per 15 min, from any IP. Over that quota
+the reply stays the same but no email is sent, so the quota never reveals which addresses
+exist or are targeted. With several workers, use Redis storage instead. Behind a proxy, run
 uvicorn with `--proxy-headers`.
 
 **Email (Resend).** Set `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (an address on your verified
 domain) in `.env`. Without a key, emails are skipped and a warning is logged (never the link).
 Links point to `FRONTEND_BASE_URL/verify-email?token=...` and `/reset-password?token=...`;
 the frontend pages read the token and POST it to the API.
+
+**Roles.** Role checks use `require_role(...)` from `app/core/dependencies.py` (ready-made:
+`AdminDep`, `VendorDep`). The role is read from the database on every request, never from
+the token, so a role change applies on the next request.
+
+**Email delivery** happens in a background task after the database commit. If sending
+fails, the account stays as it is and the user can request another email. An outbox
+table with a retry worker would make delivery survive crashes; it is not built yet.
 
 **Production settings:** `COOKIE_SECURE=true` (HTTPS), a long random `JWT_SECRET_KEY`,
 `CORS_ORIGINS` set to the real frontend origin, and `DB_ECHO=false`.

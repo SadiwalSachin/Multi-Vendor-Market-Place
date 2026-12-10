@@ -217,6 +217,33 @@ async def test_rate_limit_on_resend(api: AsyncClient) -> None:
     assert res.json()["error"]["code"] == "RATE_LIMITED"
 
 
+async def test_rate_limit_on_verify_email(api: AsyncClient) -> None:
+    limiter.enabled = True
+    codes = [(await api.post(VERIFY, json={"token": "wrong"})).status_code for _ in range(11)]
+    assert codes == [400] * 10 + [429]
+
+
+async def test_email_quota_stops_mail_to_one_address_from_many_ips(
+    api: AsyncClient, email_sender: FakeEmailSender
+) -> None:
+    """A botnet rotates IPs, so the per-IP limit never trips; the per-address quota
+    still caps mail to the victim, and the reply never changes (no 429, no hint)."""
+    await api.post(REGISTER, json=payload())  # 1 email: registration (no quota)
+    limiter.enabled = True
+    replies = []
+    for _ in range(5):
+        limiter.reset()  # simulate a fresh IP: clears per-IP counters, not the quota
+        res = await api.post(RESEND, json={"email": " Asha@Example.com "})
+        replies.append((res.status_code, res.json()["message"]))
+    assert len(set(replies)) == 1 and replies[0][0] == 200
+    assert len(email_sender.sent) == 1 + 3  # quota is 3 per 15 minutes
+
+    # Another address is unaffected.
+    limiter.reset()
+    res = await api.post(RESEND, json={"email": "someone-else@example.com"})
+    assert res.status_code == 200
+
+
 # ---------------------------------------------------------------- email service
 def test_email_template_escapes_name() -> None:
     content = verification_email("<img src=x onerror=alert(1)>", "http://f/verify?token=a&b", 24)

@@ -5,6 +5,7 @@ says *who*; whether that user still exists, is active or is verified is always r
 from the database, so changes take effect on the next request.
 """
 
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import Depends, status
@@ -14,6 +15,7 @@ from app.core.errors import AppError
 from app.core.security import decode_access_token
 from app.db.session import SessionDep
 from app.models import User
+from app.models.enums import UserRole
 from app.repositories import user_repository
 
 # auto_error=False: we raise our own error format instead of FastAPI's default 403.
@@ -62,3 +64,28 @@ async def require_verified(user: CurrentUserDep) -> User:
 
 
 VerifiedUserDep = Annotated[User, Depends(require_verified)]
+
+
+def require_role(*roles: UserRole) -> Callable[[User], Awaitable[User]]:
+    """Build a dependency that admits only users whose role (read from the database,
+    never from the token) is one of ``roles``.
+
+    Usage: ``admin: Annotated[User, Depends(require_role(UserRole.ADMIN))]``
+    or as a route-level guard: ``dependencies=[Depends(require_role(UserRole.VENDOR))]``.
+    """
+    allowed = frozenset(roles)
+
+    async def _check(user: CurrentUserDep) -> User:
+        if user.role not in allowed:
+            raise AppError(
+                "FORBIDDEN_ROLE",
+                "You do not have permission to perform this action",
+                status.HTTP_403_FORBIDDEN,
+            )
+        return user
+
+    return _check
+
+
+AdminDep = Annotated[User, Depends(require_role(UserRole.ADMIN))]
+VendorDep = Annotated[User, Depends(require_role(UserRole.VENDOR))]

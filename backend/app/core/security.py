@@ -2,6 +2,7 @@
 
 import hashlib
 import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -90,13 +91,18 @@ ACCESS_TOKEN_TYPE = "access"
 
 def create_access_token(user_id: int, now: datetime | None = None) -> str:
     """Short-lived signed JWT. Holds only the user id: role and status are read from
-    the database on every request, so they are never trusted from the token."""
+    the database on every request, so they are never trusted from the token.
+
+    ``jti`` gives every token a unique id. Nothing checks it yet (access tokens simply
+    expire), but it is what a future denylist or audit log would key on.
+    """
     issued_at = now or datetime.now(UTC)
     payload = {
         "sub": str(user_id),
         "type": ACCESS_TOKEN_TYPE,
         "iat": issued_at,
         "exp": issued_at + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        "jti": uuid.uuid4().hex,
     }
     return jwt.encode(
         payload, settings.JWT_SECRET_KEY.get_secret_value(), algorithm=settings.JWT_ALGORITHM
@@ -110,7 +116,7 @@ def decode_access_token(token: str) -> int:
             token,
             settings.JWT_SECRET_KEY.get_secret_value(),
             algorithms=[settings.JWT_ALGORITHM],  # pinned: blocks "alg": "none" tricks
-            options={"require": ["exp", "iat", "sub", "type"]},
+            options={"require": ["exp", "iat", "sub", "type", "jti"]},
         )
         if payload["type"] != ACCESS_TOKEN_TYPE:
             raise jwt.InvalidTokenError("wrong token type")

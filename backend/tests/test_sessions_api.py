@@ -11,12 +11,13 @@ from sqlalchemy import delete, update
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.core.dependencies import require_verified
+from app.core.dependencies import require_role, require_verified
 from app.core.errors import AppError
 from app.core.rate_limit import limiter
 from app.core.security import decode_access_token, hash_token
 from app.db.session import AsyncSessionLocal
 from app.models import RefreshToken, User
+from app.models.enums import UserRole
 from app.schemas.auth import RegisterCustomerRequest
 from app.services import auth_service
 
@@ -181,6 +182,56 @@ async def test_require_verified() -> None:
 
     verified = User(name="V", email="v@example.com", password_hash="x", is_email_verified=True)
     assert await require_verified(verified) is verified
+
+
+async def test_require_role() -> None:
+    customer = User(name="C", email="c@example.com", password_hash="x", role=UserRole.CUSTOMER)
+    admin = User(name="A", email="a@example.com", password_hash="x", role=UserRole.ADMIN)
+
+    admins_only = require_role(UserRole.ADMIN)
+    assert await admins_only(admin) is admin
+    with pytest.raises(AppError) as exc:
+        await admins_only(customer)
+    assert exc.value.code == "FORBIDDEN_ROLE" and exc.value.status_code == 403
+
+    either = require_role(UserRole.ADMIN, UserRole.CUSTOMER)
+    assert await either(customer) is customer
+
+
+async def test_require_role_reads_role_from_database(
+    api: AsyncClient, db_session: AsyncSession
+) -> None:
+    """Through a real route: the token stays the same, but promoting the user in the
+    database changes the answer on the next request."""
+    from fastapi import Depends
+
+    from app.main import app
+
+    @app.get("/_test/admin-only", dependencies=[Depends(require_role(UserRole.ADMIN))])
+    async def _admin_only() -> dict[str, bool]:
+        return {"ok": True}
+
+    try:
+        await register(api)
+        auth = {"Authorization": f"Bearer {(await login(api)).json()['access_token']}"}
+        res = await api.get("/_test/admin-only", headers=auth)
+        assert res.status_code == 403 and res.json()["error"]["code"] == "FORBIDDEN_ROLE"
+        assert (await api.get("/_test/admin-only")).status_code == 401
+
+        await db_session.exec(  # type: ignore[call-overload]
+            update(User).where(User.email == EMAIL).values(role=UserRole.ADMIN)
+        )
+        assert (await api.get("/_test/admin-only", headers=auth)).status_code == 200
+
+        await db_session.exec(  # type: ignore[call-overload]
+            update(User).where(User.email == EMAIL).values(is_active=False)
+        )
+        res = await api.get("/_test/admin-only", headers=auth)
+        assert res.status_code == 403 and res.json()["error"]["code"] == "ACCOUNT_INACTIVE"
+    finally:
+        app.router.routes[:] = [
+            r for r in app.router.routes if getattr(r, "path", "") != "/_test/admin-only"
+        ]
 
 
 # ---------------------------------------------------------------- refresh rotation

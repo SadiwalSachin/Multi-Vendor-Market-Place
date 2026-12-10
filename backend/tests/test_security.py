@@ -77,8 +77,18 @@ def test_access_token_round_trip() -> None:
     token = create_access_token(42)
     assert decode_access_token(token) == 42
     claims = jwt.decode(token, SECRET, algorithms=[settings.JWT_ALGORITHM])
-    assert set(claims) == {"sub", "type", "iat", "exp"}  # minimal: no email, no role
+    assert set(claims) == {"sub", "type", "iat", "exp", "jti"}  # minimal: no email, no role
     assert claims["type"] == "access"
+
+
+def test_every_access_token_has_a_unique_jti() -> None:
+    now = datetime.now(UTC)
+    first, second = (
+        jwt.decode(create_access_token(1, now=now), SECRET, algorithms=[settings.JWT_ALGORITHM])
+        for _ in range(2)
+    )
+    # Same user, same second: without jti the two tokens would be byte-identical.
+    assert len(first["jti"]) == 32 and first["jti"] != second["jti"]
 
 
 def test_access_token_lifetime_comes_from_settings() -> None:
@@ -109,7 +119,7 @@ def test_tampered_access_token_rejected() -> None:
 def test_token_signed_with_other_key_rejected() -> None:
     now = datetime.now(UTC)
     forged = jwt.encode(
-        {"sub": "1", "type": "access", "iat": now, "exp": now + timedelta(minutes=5)},
+        {"sub": "1", "type": "access", "iat": now, "exp": now + timedelta(minutes=5), "jti": "x"},
         "attacker-secret-that-is-long-enough-for-hs256",
         algorithm="HS256",
     )
@@ -119,7 +129,7 @@ def test_token_signed_with_other_key_rejected() -> None:
 def test_unsigned_alg_none_token_rejected() -> None:
     now = datetime.now(UTC)
     unsigned = jwt.encode(
-        {"sub": "1", "type": "access", "iat": now, "exp": now + timedelta(minutes=5)},
+        {"sub": "1", "type": "access", "iat": now, "exp": now + timedelta(minutes=5), "jti": "x"},
         key=None,
         algorithm="none",
     )
@@ -129,7 +139,7 @@ def test_unsigned_alg_none_token_rejected() -> None:
 def test_wrong_token_type_rejected() -> None:
     now = datetime.now(UTC)
     other = jwt.encode(
-        {"sub": "1", "type": "refresh", "iat": now, "exp": now + timedelta(minutes=5)},
+        {"sub": "1", "type": "refresh", "iat": now, "exp": now + timedelta(minutes=5), "jti": "x"},
         SECRET,
         algorithm=settings.JWT_ALGORITHM,
     )
@@ -139,11 +149,21 @@ def test_wrong_token_type_rejected() -> None:
 def test_missing_claim_rejected() -> None:
     now = datetime.now(UTC)
     no_type = jwt.encode(
-        {"sub": "1", "iat": now, "exp": now + timedelta(minutes=5)},
+        {"sub": "1", "iat": now, "exp": now + timedelta(minutes=5), "jti": "x"},
         SECRET,
         algorithm=settings.JWT_ALGORITHM,
     )
     _assert_invalid(no_type)
+
+
+def test_token_without_jti_rejected() -> None:
+    now = datetime.now(UTC)
+    no_jti = jwt.encode(
+        {"sub": "1", "type": "access", "iat": now, "exp": now + timedelta(minutes=5)},
+        SECRET,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+    _assert_invalid(no_jti)
 
 
 def test_garbage_token_rejected() -> None:

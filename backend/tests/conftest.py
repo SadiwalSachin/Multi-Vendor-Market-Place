@@ -6,7 +6,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.core.rate_limit import limiter
+from app.core.rate_limit import limiter, reset_email_quota
 from app.db.session import engine, get_session
 from app.main import app
 from app.services.email_service import get_email_sender
@@ -95,4 +95,5 @@ async def api(
     finally:
         app.dependency_overrides.clear()
         limiter.reset()
+        reset_email_quota()
         limiter.enabled = limiter_was_enabled

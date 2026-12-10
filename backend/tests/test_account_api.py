@@ -97,6 +97,19 @@ async def test_forgot_ignores_inactive_account(
     assert len(email_sender.sent) == sent
 
 
+async def test_forgot_password_email_quota(api: AsyncClient, email_sender: FakeEmailSender) -> None:
+    await register(api, email_sender)
+    sent_before = len(email_sender.sent)
+    limiter.enabled = True
+    replies = []
+    for _ in range(5):
+        limiter.reset()  # a different IP each time
+        res = await forgot(api)
+        replies.append((res.status_code, res.json()["message"]))
+    assert len(set(replies)) == 1 and replies[0][0] == 200  # no 429, no hint
+    assert len(email_sender.sent) - sent_before == 3
+
+
 async def test_new_reset_request_invalidates_old_link(
     api: AsyncClient, email_sender: FakeEmailSender
 ) -> None:
