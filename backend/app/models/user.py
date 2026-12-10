@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, CheckConstraint, Text, false, true
+from sqlalchemy import BigInteger, CheckConstraint, Index, Text, false, true
 from sqlmodel import Field, Relationship
 
 from app.models.enums import UserRole, pg_enum
@@ -21,6 +21,19 @@ class User(TimestampMixin, table=True):
     __table_args__ = (
         # E.164: "+" then country code and number, 8-15 digits, e.g. +919876543210.
         CheckConstraint(r"phone IS NULL OR phone ~ '^\+[1-9][0-9]{7,14}$'", name="phone_e164"),
+        # Trigram indexes for the admin vendor search (ILIKE '%term%' on name / email).
+        Index(
+            "ix_users_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
+        Index(
+            "ix_users_email_trgm",
+            "email",
+            postgresql_using="gin",
+            postgresql_ops={"email": "gin_trgm_ops"},
+        ),
     )
 
     id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger)
@@ -42,9 +55,14 @@ class User(TimestampMixin, table=True):
     default_shipping_address: str | None = Field(default=None, sa_type=Text)
 
     # 1 : 0..1 — a user may own one vendor profile.
+    # vendors also references users through approved_by / rejected_by, so name the FK.
     vendor: Optional["Vendor"] = Relationship(
         back_populates="user",
-        sa_relationship_kwargs={"uselist": False, "lazy": "raise_on_sql"},
+        sa_relationship_kwargs={
+            "uselist": False,
+            "lazy": "raise_on_sql",
+            "foreign_keys": "[Vendor.user_id]",
+        },
     )
     # 1 : many — a customer places many orders.
     orders: list["Order"] = Relationship(

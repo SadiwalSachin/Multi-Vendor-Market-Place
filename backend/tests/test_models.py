@@ -31,20 +31,23 @@ async def _catalogue(session: AsyncSession) -> dict:
     customer = User(name="Asha", email="asha@example.com", password_hash="x")
     v1_user = User(name="V1", email="v1@example.com", password_hash="x", role=UserRole.VENDOR)
     v2_user = User(name="V2", email="v2@example.com", password_hash="x", role=UserRole.VENDOR)
-    session.add_all([customer, v1_user, v2_user])
+    admin = User(name="Admin", email="admin@example.com", password_hash="x", role=UserRole.ADMIN)
+    session.add_all([customer, v1_user, v2_user, admin])
     await session.flush()  # assigns ids
+    # An APPROVED vendor must record who approved it and when (CHECK constraint).
+    approved = {"status": VendorStatus.APPROVED, "approved_by": admin.id, "approved_at": func.now()}
 
     v1 = Vendor(
         user_id=v1_user.id,
         shop_name="Shop One",
         business_address="Pune",
-        status=VendorStatus.APPROVED,
+        **approved,
     )
     v2 = Vendor(
         user_id=v2_user.id,
         shop_name="Shop Two",
         business_address="Delhi",
-        status=VendorStatus.APPROVED,
+        **approved,
     )
     electronics = Category(name="Electronics")
     session.add_all([v1, v2, electronics])

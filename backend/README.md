@@ -150,6 +150,18 @@ curl.exe -c jar.txt -X POST localhost:8000/api/v1/auth/login -H "Content-Type: a
 curl.exe -b jar.txt -c jar.txt -X POST localhost:8000/api/v1/auth/refresh
 ```
 
+## Create an admin account
+
+Registration only creates customers. Admins are created from the command line:
+
+```powershell
+python -m app.cli create-admin --email admin@example.com --name "Site Admin"
+```
+
+It asks for the password twice (it is never accepted as an argument, so it stays out of
+shell history). For scripts, pipe one line in and add `--password-stdin`. The account is
+created active and email-verified; an email that already exists is refused.
+
 ## Database migrations (Alembic)
 
 Alembic reads the database URL from `app.core.config.settings` and the table metadata from

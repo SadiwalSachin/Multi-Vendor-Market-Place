@@ -37,6 +37,7 @@ from app.models.refresh_token import RefreshToken  # noqa: E402
 from app.models.settlement import Settlement  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.models.vendor import Vendor  # noqa: E402
+from app.models.vendor_application_history import VendorApplicationHistory  # noqa: E402
 from app.models.vendor_order import VendorOrder  # noqa: E402
 from app.models.vendor_product import VendorProduct  # noqa: E402
 
@@ -58,6 +59,7 @@ __all__ = [
     "User",
     "UserRole",
     "Vendor",
+    "VendorApplicationHistory",
     "VendorOrder",
     "VendorOrderStatus",
     "VendorProduct",

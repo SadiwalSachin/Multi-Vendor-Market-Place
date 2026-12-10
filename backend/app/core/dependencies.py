@@ -14,9 +14,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.errors import AppError
 from app.core.security import decode_access_token
 from app.db.session import SessionDep
-from app.models import User
+from app.models import User, Vendor, VendorStatus
 from app.models.enums import UserRole
-from app.repositories import user_repository
+from app.repositories import user_repository, vendor_repository
 
 # auto_error=False: we raise our own error format instead of FastAPI's default 403.
 _bearer = HTTPBearer(auto_error=False, description="Access token from /auth/login")
@@ -89,3 +89,29 @@ def require_role(*roles: UserRole) -> Callable[[User], Awaitable[User]]:
 
 AdminDep = Annotated[User, Depends(require_role(UserRole.ADMIN))]
 VendorDep = Annotated[User, Depends(require_role(UserRole.VENDOR))]
+
+
+async def require_approved_vendor(user: VendorDep, session: SessionDep) -> Vendor:
+    """For selling operations (products, inventory, vendor orders): the VENDOR role is
+    not enough, the application must be APPROVED *now*. Status is read from the
+    database on every request, so a decision takes effect on the next call even
+    though the access token is unchanged. Returns the vendor profile, not the user.
+    """
+    assert user.id is not None
+    vendor = await vendor_repository.get_by_user_id(session, user.id)
+    if vendor is None:
+        raise AppError(
+            "VENDOR_PROFILE_NOT_FOUND",
+            "No vendor profile for this account",
+            status.HTTP_404_NOT_FOUND,
+        )
+    if vendor.status != VendorStatus.APPROVED:
+        raise AppError(
+            "VENDOR_NOT_APPROVED",
+            f"Your vendor application is {vendor.status.value.lower()}; selling needs approval",
+            status.HTTP_403_FORBIDDEN,
+        )
+    return vendor
+
+
+ApprovedVendorDep = Annotated[Vendor, Depends(require_approved_vendor)]

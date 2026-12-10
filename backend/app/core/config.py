@@ -1,8 +1,9 @@
 """Application configuration loaded from environment variables / .env file."""
 
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
-from pydantic import SecretStr, computed_field
+from pydantic import SecretStr, computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -54,6 +55,20 @@ class Settings(BaseSettings):
 
     # Per-IP rate limits on auth endpoints (in-memory; one process only)
     RATE_LIMIT_ENABLED: bool = True
+
+    # Business time zone: timestamps are stored in UTC, but "today" in the admin
+    # statistics means today here. Any IANA name, e.g. Asia/Kolkata or Europe/London.
+    APP_TIMEZONE: str = "Asia/Kolkata"
+
+    @field_validator("APP_TIMEZONE")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        ZoneInfo(value)  # raises at startup for a misspelt zone, not on first request
+        return value
+
+    @property
+    def app_timezone(self) -> ZoneInfo:
+        return ZoneInfo(self.APP_TIMEZONE)
 
     @property
     def cors_origins(self) -> list[str]:
