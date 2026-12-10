@@ -20,6 +20,8 @@ limiter = Limiter(
     headers_enabled=False,
 )
 
+LOGIN_LIMIT = "5/minute"  # password guessing
+REFRESH_LIMIT = "30/minute"
 REGISTER_LIMIT = "5/hour"
 EMAIL_REQUEST_LIMIT = "3/15 minutes"  # resend verification, forgot password
 

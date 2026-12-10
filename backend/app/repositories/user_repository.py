@@ -27,3 +27,9 @@ async def mark_email_verified(session: AsyncSession, user_id: int) -> None:
     await session.exec(  # type: ignore[call-overload]
         update(User).where(User.id == user_id).values(is_email_verified=True)
     )
+
+
+async def set_password_hash(session: AsyncSession, user_id: int, password_hash: str) -> None:
+    await session.exec(  # type: ignore[call-overload]
+        update(User).where(User.id == user_id).values(password_hash=password_hash)
+    )

@@ -38,3 +38,21 @@ class ResendVerificationRequest(_Strict):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+class LoginRequest(_Strict):
+    email: EmailStr = Field(max_length=255)
+    # No policy check at login: old accounts may predate the current rules.
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class AccessTokenResponse(BaseModel):
+    """The access token goes in the body; the refresh token only in the HttpOnly cookie."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int  # seconds
+
+
+class LoginResponse(AccessTokenResponse):
+    user: UserRead

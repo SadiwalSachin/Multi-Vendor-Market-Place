@@ -6,11 +6,30 @@ therefore after the service has committed.
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Request, Response, status
 
-from app.core.rate_limit import EMAIL_REQUEST_LIMIT, REGISTER_LIMIT, limiter
+from app.core.config import settings
+from app.core.cookies import (
+    REFRESH_COOKIE,
+    check_origin,
+    clear_cookie_header,
+    clear_refresh_cookie,
+    set_refresh_cookie,
+)
+from app.core.dependencies import CurrentUserDep
+from app.core.errors import AppError
+from app.core.rate_limit import (
+    EMAIL_REQUEST_LIMIT,
+    LOGIN_LIMIT,
+    REFRESH_LIMIT,
+    REGISTER_LIMIT,
+    limiter,
+)
 from app.db.session import SessionDep
 from app.schemas.auth import (
+    AccessTokenResponse,
+    LoginRequest,
+    LoginResponse,
     MessageResponse,
     RegisterCustomerRequest,
     RegisterCustomerResponse,
@@ -24,6 +43,8 @@ from app.services.email_service import EmailSender, get_email_sender, send_verif
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 EmailSenderDep = Annotated[EmailSender, Depends(get_email_sender)]
+
+ACCESS_TOKEN_SECONDS = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
 
 RESEND_MESSAGE = (
     "If an unverified account exists for this email, a new verification link has been sent."
@@ -70,3 +91,67 @@ async def resend_verification(
     if mail is not None:
         background.add_task(send_verification_email, sender, mail.to, mail.name, mail.raw_token)
     return MessageResponse(message=RESEND_MESSAGE)
+
+
+# ---------------------------------------------------------------- sessions (M3)
+@router.post(
+    "/login",
+    response_model=LoginResponse,
+    responses={401: {"description": "Invalid email or password"}, 403: {"description": "Disabled"}},
+)
+@limiter.limit(LOGIN_LIMIT)
+async def login(
+    request: Request, body: LoginRequest, session: SessionDep, response: Response
+) -> LoginResponse:
+    user, tokens = await auth_service.login(session, body.email, body.password)
+    set_refresh_cookie(response, tokens.refresh_token)
+    return LoginResponse(
+        access_token=tokens.access_token,
+        expires_in=ACCESS_TOKEN_SECONDS,
+        user=UserRead.model_validate(user),
+    )
+
+
+@router.post(
+    "/refresh",
+    response_model=AccessTokenResponse,
+    dependencies=[Depends(check_origin)],
+    responses={401: {"description": "Missing, invalid, expired or reused refresh token"}},
+)
+@limiter.limit(REFRESH_LIMIT)
+async def refresh(
+    request: Request,
+    session: SessionDep,
+    response: Response,
+    refresh_token: Annotated[str | None, Cookie(alias=REFRESH_COOKIE)] = None,
+) -> AccessTokenResponse:
+    try:
+        if not refresh_token:
+            raise AppError("INVALID_TOKEN", "Missing refresh token", status.HTTP_401_UNAUTHORIZED)
+        tokens = await auth_service.refresh(session, refresh_token)
+    except AppError as exc:
+        # A dead cookie is useless to the client: delete it with the error.
+        exc.headers = {**(exc.headers or {}), **clear_cookie_header()}
+        raise
+    set_refresh_cookie(response, tokens.refresh_token)
+    return AccessTokenResponse(access_token=tokens.access_token, expires_in=ACCESS_TOKEN_SECONDS)
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(check_origin)],
+)
+async def logout(
+    session: SessionDep,
+    refresh_token: Annotated[str | None, Cookie(alias=REFRESH_COOKIE)] = None,
+) -> Response:
+    await auth_service.logout(session, refresh_token)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_refresh_cookie(response)
+    return response
+
+
+@router.get("/me", response_model=UserRead)
+async def me(user: CurrentUserDep) -> UserRead:
+    return UserRead.model_validate(user)

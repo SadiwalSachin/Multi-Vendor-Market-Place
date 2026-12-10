@@ -5,6 +5,7 @@ schedules the email as a background task, which runs only after the response,
 so after the commit.
 """
 
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -16,10 +17,14 @@ from app.core.config import settings
 from app.core.errors import AppError
 from app.core.security import (
     check_password_policy,
+    create_access_token,
     generate_token,
     hash_password,
     hash_token,
     normalize_email,
+    password_needs_rehash,
+    verify_dummy_password,
+    verify_password,
 )
 from app.models import User
 from app.models.enums import UserRole
@@ -121,3 +126,93 @@ async def resend_verification(session: AsyncSession, email: str) -> IssuedEmail 
     raw = await _issue_verification_token(session, user.id)
     await session.commit()
     return IssuedEmail(user.email, user.name, raw)
+
+
+# ---------------------------------------------------------------- sessions (M3)
+def _invalid_credentials() -> AppError:
+    # One message for "no such email" and "wrong password": no account enumeration.
+    return AppError(
+        "INVALID_CREDENTIALS", "Invalid email or password", status.HTTP_401_UNAUTHORIZED
+    )
+
+
+def _invalid_refresh() -> AppError:
+    return AppError(
+        "INVALID_TOKEN", "Invalid or expired refresh token", status.HTTP_401_UNAUTHORIZED
+    )
+
+
+@dataclass(frozen=True)
+class SessionTokens:
+    access_token: str
+    refresh_token: str  # raw; goes only into the HttpOnly cookie
+
+
+async def _new_refresh_token(session: AsyncSession, user_id: int, family_id: uuid.UUID) -> str:
+    raw = generate_token()
+    await token_repository.add_refresh_token(
+        session,
+        user_id,
+        hash_token(raw),
+        family_id,
+        datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+    )
+    return raw
+
+
+async def login(session: AsyncSession, email: str, password: str) -> tuple[User, SessionTokens]:
+    user = await user_repository.get_by_email(session, normalize_email(email))
+    if user is None:
+        verify_dummy_password(password)  # same Argon2 cost as a real check
+        raise _invalid_credentials()
+    if not verify_password(user.password_hash, password):
+        raise _invalid_credentials()
+    # Checked only after the password, so it reveals nothing to someone without it.
+    if not user.is_active:
+        raise AppError("ACCOUNT_INACTIVE", "This account is disabled", status.HTTP_403_FORBIDDEN)
+
+    assert user.id is not None
+    if password_needs_rehash(user.password_hash):
+        # Argon2 parameters were raised since this hash was made: upgrade it now,
+        # the only moment we have the plain password.
+        await user_repository.set_password_hash(session, user.id, hash_password(password))
+
+    refresh = await _new_refresh_token(session, user.id, uuid.uuid4())  # new family
+    await session.commit()
+    return user, SessionTokens(create_access_token(user.id), refresh)
+
+
+async def refresh(session: AsyncSession, raw_token: str) -> SessionTokens:
+    """Rotate: revoke the presented token and issue a new one in the same family.
+
+    A token that exists but is already revoked is being *reused*: either it was stolen
+    or a client replayed it. We can't tell which copy is legitimate, so the whole
+    family is revoked and everyone holding it must log in again.
+    """
+    token_hash = hash_token(raw_token)
+    rotated = await token_repository.revoke_active_refresh_token(session, token_hash)
+    if rotated is None:
+        existing = await token_repository.get_refresh_token(session, token_hash)
+        if existing is not None and existing.revoked_at is not None:
+            await token_repository.revoke_refresh_family(session, existing.token_family_id)
+            await session.commit()  # commit BEFORE raising: errors roll the request back
+        raise _invalid_refresh()
+
+    user_id, family_id = rotated
+    user = await user_repository.get_by_id(session, user_id)
+    if user is None or not user.is_active:
+        await token_repository.revoke_refresh_family(session, family_id)
+        await session.commit()
+        raise _invalid_refresh()
+
+    new_raw = await _new_refresh_token(session, user_id, family_id)
+    await session.commit()
+    return SessionTokens(create_access_token(user_id), new_raw)
+
+
+async def logout(session: AsyncSession, raw_token: str | None) -> None:
+    """Revoke this session's refresh token. Safe to repeat: unknown or already
+    revoked tokens are simply ignored (no reuse alarm on logout)."""
+    if raw_token:
+        await token_repository.revoke_active_refresh_token(session, hash_token(raw_token))
+        await session.commit()
