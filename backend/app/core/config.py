@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     RESEND_FROM_EMAIL: str = ""
     FRONTEND_BASE_URL: str = "http://localhost:3000"
 
+    # Per-IP rate limits on auth endpoints (in-memory; one process only)
+    RATE_LIMIT_ENABLED: bool = True
+
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip().rstrip("/") for o in self.CORS_ORIGINS.split(",") if o.strip()]

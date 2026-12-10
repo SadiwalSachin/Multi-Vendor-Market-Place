@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.api.v1 import api_router
 from app.core.config import settings
 from app.core.errors import register_error_handlers
+from app.core.rate_limit import register_rate_limiting
 from app.db.session import SessionDep, check_db_connection, engine
 
 logging.basicConfig(level=logging.DEBUG if settings.DEBUG else logging.INFO)
@@ -34,6 +35,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 register_error_handlers(app)
+register_rate_limiting(app)
 app.include_router(api_router)
 
 

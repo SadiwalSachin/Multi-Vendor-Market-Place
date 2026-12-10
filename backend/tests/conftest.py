@@ -1,11 +1,16 @@
+import re
 from collections.abc import AsyncIterator
+from urllib.parse import unquote
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.db.session import engine
+from app.core.rate_limit import limiter
+from app.db.session import engine, get_session
 from app.main import app
+from app.services.email_service import get_email_sender
+from app.services.email_templates import EmailContent
 
 
 @pytest.fixture(scope="session")
@@ -38,3 +43,50 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 async def _dispose_engine() -> AsyncIterator[None]:
     yield
     await engine.dispose()
+
+
+# ---------------------------------------------------------------- API test helpers
+class FakeEmailSender:
+    """Records emails instead of calling Resend."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, EmailContent]] = []
+
+    def send(self, to: str, content: EmailContent) -> None:
+        self.sent.append((to, content))
+
+    def last_token(self) -> str:
+        """The raw token from the newest email's link."""
+        match = re.search(r"token=([A-Za-z0-9_\-%]+)", self.sent[-1][1].text)
+        assert match, "no token link in email"
+        return unquote(match.group(1))
+
+
+@pytest.fixture
+def email_sender() -> FakeEmailSender:
+    return FakeEmailSender()
+
+
+@pytest.fixture
+async def api(
+    db_session: AsyncSession, email_sender: FakeEmailSender
+) -> AsyncIterator[AsyncClient]:
+    """Client whose requests use the rolled-back test session and the fake sender.
+
+    Rate limits are off here; tests that check them turn the limiter on themselves.
+    """
+
+    async def _session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_session] = _session
+    app.dependency_overrides[get_email_sender] = lambda: email_sender
+    limiter_was_enabled = limiter.enabled
+    limiter.enabled = False
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            yield ac
+    finally:
+        app.dependency_overrides.clear()
+        limiter.reset()
+        limiter.enabled = limiter_was_enabled
