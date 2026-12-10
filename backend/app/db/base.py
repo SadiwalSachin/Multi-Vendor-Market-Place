@@ -1,13 +1,12 @@
 """Central metadata registry used by Alembic autogenerate.
 
-When table models are added under ``app/models``, import them in
-``app/models/__init__.py`` and uncomment the import below so that every
-table is registered on ``SQLModel.metadata`` before Alembic inspects it.
+Importing ``app.models`` registers every table model on ``SQLModel.metadata``
+so Alembic can compare the models with the live database.
 """
 
 from sqlmodel import SQLModel
 
-# from app import models  # noqa: F401  <- enable once table models exist
+from app import models  # noqa: F401  (side effect: registers all tables)
 
 metadata = SQLModel.metadata
 

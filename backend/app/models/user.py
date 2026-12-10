@@ -1,9 +1,38 @@
-from sqlmodel import Field, SQLModel
+from typing import TYPE_CHECKING, Optional
 
-class User(SQLModel, table=True):
-    """User model for the application."""
+from sqlalchemy import BigInteger, Text, true
+from sqlmodel import Field, Relationship
 
-    id: int | None = Field(default=None, primary_key=True)
-    username: str
-    email: str
-    is_active: bool = True
+from app.models.enums import UserRole, pg_enum
+from app.models.mixins import TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.order import Order
+    from app.models.vendor import Vendor
+
+
+class User(TimestampMixin, table=True):
+    """Identity and role for every account type (customer, vendor, admin)."""
+
+    __tablename__ = "users"
+
+    id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger)
+    name: str = Field(max_length=120)
+    email: str = Field(max_length=255, unique=True)
+    password_hash: str = Field(sa_type=Text)
+    role: UserRole = Field(
+        default=UserRole.CUSTOMER,
+        sa_type=pg_enum(UserRole, "user_role"),
+        sa_column_kwargs={"server_default": UserRole.CUSTOMER.value},
+    )
+    is_active: bool = Field(default=True, sa_column_kwargs={"server_default": true()})
+
+    # 1 : 0..1 — a user may own one vendor profile.
+    vendor: Optional["Vendor"] = Relationship(
+        back_populates="user",
+        sa_relationship_kwargs={"uselist": False, "lazy": "raise_on_sql"},
+    )
+    # 1 : many — a customer places many orders.
+    orders: list["Order"] = Relationship(
+        back_populates="user", sa_relationship_kwargs={"lazy": "raise_on_sql"}
+    )

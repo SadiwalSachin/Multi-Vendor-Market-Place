@@ -4,9 +4,16 @@ Backend for a multi-vendor e-commerce marketplace.
 
 **Stack:** Python 3.12 · FastAPI · PostgreSQL 16 · SQLModel (async SQLAlchemy + asyncpg) · Alembic · Docker Compose
 
-> **Current milestone:** project setup + database design. Only the scaffold is in place so far
-> (configuration, async DB engine/session, Alembic wiring, `/health`). The table models, API routers,
-> auth, checkout, payments and Redis come in later milestones.
+> **Current milestone:** project setup + database design. The scaffold (configuration, async DB
+> engine/session, Alembic, `/health`) and all 11 table models with the initial migration are in
+> place. API routers, auth, checkout, payment integration and Redis come in later milestones.
+
+## Database schema
+
+`users` · `vendors` · `categories` · `products` · `vendor_products` · `orders` · `vendor_orders` ·
+`order_items` · `payments` · `commissions` · `settlements`. These are defined in `app/models/`, with
+role and status columns stored as native PostgreSQL ENUM types (`app/models/enums.py`), and created
+by the migration `alembic/versions/994574e9ba78_initial_schema.py`.
 
 ## Project structure
 
@@ -79,9 +86,12 @@ alembic current
 
 ## Tests and linting
 
-Tests need the PostgreSQL container running.
+Tests need the PostgreSQL container running **and the schema migrated**
+(`alembic upgrade head`). Model tests run inside a transaction that is rolled back,
+so they leave no rows behind in the dev database.
 
 ```powershell
+alembic upgrade head
 pytest
 ruff check .
 ruff format .
