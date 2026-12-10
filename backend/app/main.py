@@ -1,0 +1,46 @@
+"""FastAPI application entry point"""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, status
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
+from app.core.config import settings
+from app.db.session import SessionDep, check_db_connection, engine
+
+logging.basicConfig(level=logging.DEBUG if settings.DEBUG else logging.INFO)
+logger = logging.getLogger("app")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    try:
+        await check_db_connection()
+        logger.info("Database connection OK (%s)", settings.POSTGRES_DB)
+    except Exception as exc:  # do not crash; /health reports the state
+        logger.error("Database connection failed on startup: %s", exc)
+    yield
+    await engine.dispose()
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    debug=settings.DEBUG,
+    lifespan=lifespan,
+)
+
+
+@app.get("/health", tags=["health"])
+async def health(session: SessionDep) -> JSONResponse:
+    try:
+        await session.exec(text("SELECT 1"))  # type: ignore[call-overload]
+    except Exception:
+        logger.exception("Health check: database unavailable")
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "error", "database": "unavailable"},
+        )
+    return JSONResponse(content={"status": "ok", "database": "connected"})
