@@ -8,6 +8,7 @@ from app.models.mixins import TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.order import Order
+    from app.models.password_reset_token import PasswordResetToken
     from app.models.refresh_token import RefreshToken
     from app.models.vendor import Vendor
 
@@ -39,6 +40,11 @@ class User(TimestampMixin, table=True):
     )
     # 1 : many — one refresh token per logged-in device/session.
     refresh_tokens: list["RefreshToken"] = Relationship(
+        back_populates="user",
+        sa_relationship_kwargs={"lazy": "raise_on_sql", "passive_deletes": True},
+    )
+    # 1 : many — every "forgot password" request issues a new single-use token.
+    password_reset_tokens: list["PasswordResetToken"] = Relationship(
         back_populates="user",
         sa_relationship_kwargs={"lazy": "raise_on_sql", "passive_deletes": True},
     )

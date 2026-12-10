@@ -29,6 +29,7 @@ from app.models.enums import (  # noqa: E402
 )
 from app.models.order import Order  # noqa: E402
 from app.models.order_item import OrderItem  # noqa: E402
+from app.models.password_reset_token import PasswordResetToken  # noqa: E402
 from app.models.payment import Payment  # noqa: E402
 from app.models.product import Product  # noqa: E402
 from app.models.refresh_token import RefreshToken  # noqa: E402
@@ -44,6 +45,7 @@ __all__ = [
     "Order",
     "OrderItem",
     "OrderStatus",
+    "PasswordResetToken",
     "Payment",
     "PaymentMethod",
     "PaymentStatus",
