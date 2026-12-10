@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, Index, text
 from sqlmodel import Field, Relationship
 
 from app.models.mixins import CreatedAtMixin
@@ -21,6 +21,13 @@ class PasswordResetToken(CreatedAtMixin, table=True):
     __table_args__ = (
         CheckConstraint("expires_at > created_at", name="expires_after_created"),
         CheckConstraint("used_at IS NULL OR used_at >= created_at", name="used_after_created"),
+        # At most one unused token per user; a new request replaces the old one.
+        Index(
+            "uq_password_reset_tokens_user_id_unused",
+            "user_id",
+            unique=True,
+            postgresql_where=text("used_at IS NULL"),
+        ),
     )
 
     id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger)

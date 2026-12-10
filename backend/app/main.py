@@ -8,7 +8,9 @@ from fastapi import FastAPI, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.api.v1 import api_router
 from app.core.config import settings
+from app.core.errors import register_error_handlers
 from app.db.session import SessionDep, check_db_connection, engine
 
 logging.basicConfig(level=logging.DEBUG if settings.DEBUG else logging.INFO)
@@ -31,6 +33,8 @@ app = FastAPI(
     debug=settings.DEBUG,
     lifespan=lifespan,
 )
+register_error_handlers(app)
+app.include_router(api_router)
 
 
 @app.get("/health", tags=["health"])

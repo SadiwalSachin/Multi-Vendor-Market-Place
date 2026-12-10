@@ -86,13 +86,38 @@ async def test_expired_token_cannot_be_used(db_session: AsyncSession) -> None:
 
 async def test_duplicate_token_hash_rejected(db_session: AsyncSession) -> None:
     user = await _user(db_session)
+    other = User(name="Other", email="other@example.com", password_hash="x")
+    db_session.add(other)
     db_session.add(PasswordResetToken(user_id=user.id, token_hash=_hash("a"), expires_at=_in(30)))
+    await db_session.flush()
+    # A different user, so only the hash uniqueness (not one-unused-per-user) applies.
+    await _assert_violates(
+        db_session,
+        PasswordResetToken(user_id=other.id, token_hash=_hash("a"), expires_at=_in(30)),
+        "uq_password_reset_tokens_token_hash",
+    )
+
+
+async def test_only_one_unused_token_per_user(db_session: AsyncSession) -> None:
+    user = await _user(db_session)
+    db_session.add(PasswordResetToken(user_id=user.id, token_hash=_hash("e"), expires_at=_in(30)))
     await db_session.flush()
     await _assert_violates(
         db_session,
-        PasswordResetToken(user_id=user.id, token_hash=_hash("a"), expires_at=_in(30)),
-        "uq_password_reset_tokens_token_hash",
+        PasswordResetToken(user_id=user.id, token_hash=_hash("f"), expires_at=_in(30)),
+        "uq_password_reset_tokens_user_id_unused",
     )
+
+
+async def test_used_tokens_do_not_block_a_new_one(db_session: AsyncSession) -> None:
+    user = await _user(db_session)
+    raw = "g"
+    db_session.add(PasswordResetToken(user_id=user.id, token_hash=_hash(raw), expires_at=_in(30)))
+    await db_session.flush()
+    assert await _consume(db_session, raw) == user.id  # first token is now used
+    # The partial index only covers used_at IS NULL, so a fresh token is allowed.
+    db_session.add(PasswordResetToken(user_id=user.id, token_hash=_hash("h"), expires_at=_in(30)))
+    await db_session.flush()
 
 
 async def test_expiry_must_be_after_creation(db_session: AsyncSession) -> None:

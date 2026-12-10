@@ -18,6 +18,7 @@ SQLModel.metadata.naming_convention = {
 
 from app.models.category import Category  # noqa: E402
 from app.models.commission import Commission  # noqa: E402
+from app.models.email_verification_token import EmailVerificationToken  # noqa: E402
 from app.models.enums import (  # noqa: E402
     OrderStatus,
     PaymentMethod,
@@ -42,6 +43,7 @@ from app.models.vendor_product import VendorProduct  # noqa: E402
 __all__ = [
     "Category",
     "Commission",
+    "EmailVerificationToken",
     "Order",
     "OrderItem",
     "OrderStatus",

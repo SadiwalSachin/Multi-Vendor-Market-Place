@@ -1,7 +1,8 @@
+import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, Uuid
 from sqlmodel import Field, Relationship
 
 from app.models.mixins import CreatedAtMixin
@@ -28,6 +29,10 @@ class RefreshToken(CreatedAtMixin, table=True):
     # Hex SHA-256 of the raw token (64 chars). UNIQUE gives the lookup index used on
     # every /auth/refresh call.
     token_hash: str = Field(max_length=64, unique=True)
+    # Every login starts a new family; each rotation keeps the family id. If an
+    # already-rotated token is presented again (reuse = likely theft), the whole
+    # family is revoked. Indexed for that "revoke family" update.
+    token_family_id: uuid.UUID = Field(sa_type=Uuid, index=True)
     expires_at: datetime = Field(sa_type=DateTime(timezone=True))
     # NULL = still usable (if not expired). Set on logout or rotation.
     revoked_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))

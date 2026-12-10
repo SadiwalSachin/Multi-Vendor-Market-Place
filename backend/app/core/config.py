@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import computed_field
+from pydantic import SecretStr, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -31,6 +31,30 @@ class Settings(BaseSettings):
     DB_ECHO: bool = False
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 10
+
+    # Auth: JWT access tokens (required secret, no default; generate with
+    # python -c "import secrets; print(secrets.token_urlsafe(64))")
+    JWT_SECRET_KEY: SecretStr
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    # Opaque refresh tokens and one-time email tokens
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    EMAIL_VERIFICATION_EXPIRE_HOURS: int = 24
+    PASSWORD_RESET_EXPIRE_MINUTES: int = 30
+
+    # Refresh-token cookie: Secure must be true in production (HTTPS only)
+    COOKIE_SECURE: bool = False
+    # Browser origins allowed to call the API with credentials (comma-separated)
+    CORS_ORIGINS: str = "http://localhost:3000"
+
+    # Email (Resend). Empty API key = sending is skipped and a warning is logged.
+    RESEND_API_KEY: SecretStr = SecretStr("")
+    RESEND_FROM_EMAIL: str = ""
+    FRONTEND_BASE_URL: str = "http://localhost:3000"
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     @computed_field  # type: ignore[prop-decorator]
     @property
